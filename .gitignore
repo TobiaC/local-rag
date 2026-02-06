@@ -1,4 +1,2 @@
-/__pycache__/
-/.zed
-/.venv
-/db/chroma
+pdfs
+.venv

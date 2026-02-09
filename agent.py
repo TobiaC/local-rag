@@ -2,13 +2,9 @@ import os
 
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 
-import faiss
 from langchain.agents import create_agent
 from langchain.agents.middleware import ModelRequest, dynamic_prompt
-from langchain_community.docstore.in_memory import InMemoryDocstore
-from langchain_community.document_loaders import (
-    PyPDFLoader,
-)
+from langchain_community.document_loaders import PyPDFLoader
 from langchain_community.vectorstores import FAISS
 from langchain_ollama import ChatOllama
 from langchain_ollama.embeddings import OllamaEmbeddings
@@ -21,42 +17,32 @@ PDF_PATH = "pdfs/"
 model = ChatOllama(model=LLM_MODEL)
 embeddings = OllamaEmbeddings(model=EMBED_MODEL)
 
-embedding_dim = len(embeddings.embed_query("hello world"))
-index = faiss.IndexFlatL2(embedding_dim)
-
-vector_store = FAISS(
-    embedding_function=embeddings,
-    index=index,
-    docstore=InMemoryDocstore(),
-    index_to_docstore_id={},
-)
-
 documents = []
 
 for filename in os.listdir(PDF_PATH):
     if filename.lower().endswith(".pdf"):
         file_path = os.path.join(PDF_PATH, filename)
-        print("caricamento del file: ", file_path)
         loader = PyPDFLoader(file_path)
         docs = loader.load()
         documents.extend(docs)
-print(len(documents))
 
 text_splitter = RecursiveCharacterTextSplitter(
     chunk_size=750,
-    chunk_overlap=200,
+    chunk_overlap=300,
     add_start_index=True,
 )
 all_splits = text_splitter.split_documents(documents)
 
-document_ids = vector_store.add_documents(documents=all_splits)
+vector_store = FAISS.from_documents(all_splits, embedding=embeddings)
 
 
 @dynamic_prompt
 def prompt_with_context(request: ModelRequest) -> str:
     """Inject context into state messages."""
     last_query = request.state["messages"][-1].text
-    retrieved_docs = vector_store.similarity_search(last_query, k=2, fetch_k=2)
+    retrieved_docs = vector_store.max_marginal_relevance_search(
+        last_query, k=10, fetch_k=20
+    )
 
     docs_content = "\n\n".join(doc.page_content for doc in retrieved_docs)
 
